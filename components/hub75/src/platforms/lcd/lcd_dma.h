@@ -138,6 +138,9 @@ class LcdDma : public PlatformDma {
   size_t shift_col_;               ///< Feste Spalte wo Shift-Sektion beginnt
   size_t bcm_padding_[HUB75_MAX_BIT_DEPTH];
 
+  // --- Latch alignment calibration (in PCLKs) ---
+  uint16_t post_dummy_ = 8;   // dummy columns clocked AFTER the pixel data (before LAT)
+  
   // --- Brightness ---
   uint8_t basis_brightness_;
   float intensity_;

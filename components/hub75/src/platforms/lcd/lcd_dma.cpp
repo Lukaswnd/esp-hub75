@@ -166,11 +166,12 @@ bool LcdDma::init() {
   }
 #endif
 
-  // 4. GPIO Drive Strength
-  configure_gpio();
 
   // 5. LCD-Panel erstellen (alloziert PSRAM FBs, startet DMA noch nicht)
   if (!create_lcd_panel()) return false;
+
+  // 4. GPIO Drive Strength
+  configure_gpio();
 
   // 6. Framebuffer-Pointer holen
   if (config_.double_buffer) {
@@ -210,10 +211,6 @@ bool LcdDma::init() {
                       ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 #endif
   }
-
-  // 10. OE-Pin vor Panel-Init auf HIGH setzen (geblankt)
-  gpio_set_direction((gpio_num_t)config_.pins.oe, GPIO_MODE_OUTPUT);
-  gpio_set_level((gpio_num_t)config_.pins.oe, 1);
 
   // 11. LCD starten
   esp_err_t e = esp_lcd_panel_reset(panel_handle_);
@@ -294,7 +291,7 @@ bool LcdDma::create_lcd_panel() {
   // HSYNC = LAT: 1-PCLK Puls, minimale Porches
   cfg.timings.hsync_pulse_width  = 1;
   cfg.timings.hsync_back_porch   = 1;
-  cfg.timings.hsync_front_porch  = 1;
+  cfg.timings.hsync_front_porch  = 0;
   cfg.timings.vsync_pulse_width  = 1;
   cfg.timings.vsync_back_porch   = 0;
   cfg.timings.vsync_front_porch  = 0;
@@ -428,11 +425,12 @@ void LcdDma::calculate_bcm_timings() {
     max_line = std::max(max_line, dma_width_ + bcm_padding_[b]);
   }
 
-  h_res_       = static_cast<uint16_t>(max_line);
+  const size_t dummy_total = post_dummy_;
+  h_res_       = static_cast<uint16_t>(max_line + dummy_total);
   v_res_       = num_rows_ * bit_depth_;
   line_stride_ = size_t(h_res_) * bytes_per_pixel_;
   fb_size_     = line_stride_ * v_res_;
-  shift_col_   = h_res_ - dma_width_;
+  shift_col_   = h_res_ - dma_width_ - post_dummy_;
 
   // Waste berechnen
   size_t useful = 0;
@@ -493,8 +491,12 @@ void LcdDma::initialize_blank_buffer(uint8_t *fb) {
       for (; col < shift_col_; col++)
         pixel_at(fb, line, col)[0] = curr_addr;
 
-      // Shift: curr_addr, OE_inv=0, RGB=0 (wird von draw/fill gesetzt)
+      // Shift: curr_addr, OE_inv=0, RGB=0
       for (size_t i = 0; i < dma_width_; i++, col++)
+        pixel_at(fb, line, col)[0] = curr_addr;
+
+      // Post-dummy: blanked, curr_addr (compensates LAT/data skew)
+      for (; col < h_res_; col++)
         pixel_at(fb, line, col)[0] = curr_addr;
 
       assert(col == h_res_);
